@@ -1,0 +1,104 @@
+{
+  "source": "code-archive",
+  "artifact": "tuktuki.-main_2.zip",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "uploaded Tuktuki project archive",
+      "outcome": "Migrate the existing rider-facing Sawari experience and its shared ride flows; exclude driver and administrator screens from this standalone app.",
+      "status": "in_progress",
+      "next_action": "Copy the source UI, assets, and rider routes, then verify the preview."
+    },
+    {
+      "capability": "schema",
+      "source": "Supabase migration files in the archive",
+      "outcome": "Preserve the user's existing external database; do not create an internal database or apply archived migrations.",
+      "status": "pending_external_connection",
+      "next_action": "User connects the existing external database in project settings."
+    },
+    {
+      "capability": "records",
+      "source": "existing external database; no record export attached",
+      "outcome": "Keep current records in the existing external database; no records are copied or seeded.",
+      "status": "pending_external_connection",
+      "next_action": "Verify existing records after the external database is connected."
+    },
+    {
+      "capability": "auth identities",
+      "source": "existing external authentication service",
+      "outcome": "Preserve existing user accounts and sign-in with the current external service; no identity export was attached.",
+      "status": "pending_external_connection",
+      "next_action": "Connect the existing external service and verify rider sign-in."
+    },
+    {
+      "capability": "authorization",
+      "source": "archived role and row-level access policies",
+      "outcome": "Keep the source authorization and security boundaries unchanged; rider UI scope does not remove shared driver records or policies.",
+      "status": "pending_verification",
+      "next_action": "Verify access against the user's existing external database after connection."
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "source assets and private external storage",
+      "outcome": "Reuse bundled Tuktuki images; preserve existing external storage objects and do not copy private files.",
+      "status": "pending_external_connection",
+      "next_action": "Verify rider profile images and driver details after the external service is connected."
+    },
+    {
+      "capability": "external providers",
+      "source": "external database/auth/storage and Google Maps JavaScript API",
+      "outcome": "Retain the existing providers. The archive's environment file is excluded; no key values were read or copied.",
+      "status": "pending_credentials",
+      "next_action": "Connect the existing database and supply the Google Maps browser key through project secrets."
+    },
+    {
+      "capability": "public endpoints",
+      "source": "archive source scan",
+      "outcome": "No public HTTP API route was detected; internal actions use TanStack server functions.",
+      "status": "verified_absent",
+      "next_action": null
+    },
+    {
+      "capability": "callbacks",
+      "source": "archive source scan",
+      "outcome": "No custom OAuth callback route was detected; sign-up redirects to the app origin.",
+      "status": "verified_absent",
+      "next_action": null
+    },
+    {
+      "capability": "webhooks",
+      "source": "archive source scan",
+      "outcome": "No provider webhook handler was detected.",
+      "status": "verified_absent",
+      "next_action": null
+    },
+    {
+      "capability": "schedules",
+      "source": "archive source scan",
+      "outcome": "No scheduled jobs or cron callbacks were detected.",
+      "status": "verified_absent",
+      "next_action": null
+    },
+    {
+      "capability": "secrets",
+      "source": "source code environment-variable references",
+      "outcome": "Secret values were excluded from inspection and are not copied into source files.",
+      "status": "pending_credentials",
+      "next_action": "Connect the existing database and add required provider values securely."
+    },
+    {
+      "capability": "cutover",
+      "source": "user request",
+      "outcome": "Prepare the app for GitHub and Vercel; this workspace cannot connect GitHub or publish to Vercel on the user's behalf.",
+      "status": "pending_user_action",
+      "next_action": "Connect GitHub in project settings, then import that repository into Vercel."
+    },
+    {
+      "capability": "verification",
+      "source": "preview and source tests",
+      "outcome": "Verify the rider-facing preview and build; real sign-in, booking, and stored-data checks require the external connection and provider key.",
+      "status": "in_progress",
+      "next_action": "Run the preview and available tests; repeat the live ride flow after external credentials are connected."
+    }
+  ]
+}

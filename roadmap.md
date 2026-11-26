@@ -1,0 +1,8 @@
+# Tuktuki Sawari migration
+
+- [x] Inspect the uploaded ZIP without running its scripts; exclude environment secrets.
+- [ ] Reuse the ZIP's existing Sawari interface, images, and passenger flows.
+- [ ] Keep the existing external database and user accounts; do not provision an internal backend.
+- [ ] Remove driver and administrator screens from this standalone Sawari app.
+- [ ] Verify the preview, build, and relevant tests.
+- [ ] Complete database, map, GitHub, and Vercel setup after the required user connections are available.
