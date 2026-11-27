@@ -21,7 +21,7 @@ const homeOptions = queryOptions({
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>) => ({
-    role: search.role === 'rider' ? 'rider' as const : undefined,
+    role: search['role'] === 'rider' ? 'rider' as const : undefined,
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(homeOptions),
   head: () => ({
@@ -295,10 +295,17 @@ function Index() {
             {/* सवारी बटन - ड्राइवर ऐप में 100% छुपा रहेगा */}
             {activeRole !== 'driver' && (
               <Button size="lg" asChild>
-                <Link to={isLoggedIn ? "/app" : "/auth"} search={isLoggedIn ? undefined : { role: 'rider' }}>
-                  {isLoggedIn ? t('Book Ride Now', 'सफ़र शुरू करें') : t('I am a Sawari (Passenger)', 'मैं सवारी हूँ')}
-                  <ArrowRight />
-                </Link>
+                {isLoggedIn ? (
+                  <Link to="/app">
+                    {t('Book Ride Now', 'सफ़र शुरू करें')}
+                    <ArrowRight />
+                  </Link>
+                ) : (
+                  <Link to="/auth" search={{ role: 'rider' }}>
+                    {t('I am a Sawari (Passenger)', 'मैं सवारी हूँ')}
+                    <ArrowRight />
+                  </Link>
+                )}
               </Button>
             )}
           </div>
@@ -352,7 +359,7 @@ function Index() {
       </section>
 
       <footer className="home-footer">
-        <Link to="/" className="brand">tuktuki.</Link>
+        <Link to="/" search={{ role: undefined }} className="brand">tuktuki.</Link>
         <span>{t('A little more local. A little more together.', 'थोड़ा और अपना। थोड़ा और साथ।')}</span>
         <span>© 2026 Tuktuki</span>
       </footer>

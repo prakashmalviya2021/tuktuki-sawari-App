@@ -1,5 +1,6 @@
 # Tuktuki Sawari migration
 
+- [x] Fix the reported preview build errors: restore missing ZIP utilities and correct document/navigation types.
 - [x] Inspect the uploaded ZIP without running its scripts; exclude environment secrets.
 - [ ] Reuse the ZIP's existing Sawari interface, images, and passenger flows.
 - [ ] Keep the existing external database and user accounts; do not provision an internal backend.

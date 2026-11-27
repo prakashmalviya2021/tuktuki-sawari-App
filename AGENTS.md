@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Keep wallet adjustments in an authenticated TanStack server function; check trip ownership before invoking the existing external database RPC to protect rider balances.

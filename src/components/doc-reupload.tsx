@@ -212,9 +212,9 @@ export function DocReupload({ userId }: { userId: string }) {
 
       // 2. Upload any selected documents
       const uploads = [
-        { type: 'RC', file: rcFile },
-        { type: 'Driving License', file: dlFile },
-        { type: 'Aadhaar', file: aadhaarFile },
+        { type: 'RC' as const, file: rcFile },
+        { type: 'Driving License' as const, file: dlFile },
+        { type: 'Aadhaar' as const, file: aadhaarFile },
       ].filter((x) => x.file !== null);
 
       for (const item of uploads) {
