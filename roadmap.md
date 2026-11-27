@@ -7,3 +7,6 @@
 - [ ] Remove driver and administrator screens from this standalone Sawari app.
 - [ ] Verify the preview, build, and relevant tests.
 - [ ] Complete database, map, GitHub, and Vercel setup after the required user connections are available.
+- [ ] Improve rider trip map with smooth vehicle-specific tracking and driver-follow zoom.
+- [ ] Implement nearest-driver sequential dispatch (10 km, 2-minute timeout, immediate reject handoff) in the existing external database and driver app after access is available.
+- [ ] Add background ride notifications for on-duty drivers after driver-app access and push-provider setup are available.
