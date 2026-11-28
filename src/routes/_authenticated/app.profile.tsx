@@ -1,31 +1,29 @@
-import { createFileRoute, useRouter } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { useState, useRef, useEffect, type FormEvent } from 'react';
 import { 
   Pencil, Save, X, LogOut, Trash2, AlertTriangle, Loader2, 
   HelpCircle, MessageSquarePlus, Clock, ChevronRight, Star, 
-  User, ArrowLeft, Camera, Image as ImageIcon, Lock, ShieldCheck
+  User, ArrowLeft, Camera, Image as ImageIcon, Lock, ShieldCheck,
+  Settings, Bell, KeyRound
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { useAppMode } from '@/lib/mode';
 import { supabase } from '@/integrations/supabase/client';
 import { useLanguage } from '@/components/language';
 import { profileSaveSchema, isPhoneLogin, type ProfileSave as ProfileEdit } from '@/lib/profile-rules';
 import { updateMyProfile } from '@/lib/profile.functions';
 import { ChangePassword } from '@/components/profile-extras';
-import { DriverUpiCard } from '@/components/trip-extras';
-import { DocReupload } from '@/components/doc-reupload';
 import { compressImage } from '@/lib/image-compress';
 
 export const Route = createFileRoute('/_authenticated/app/profile')({
   head: () => ({ meta: [
     { title: 'My Profile | Tuktuki' },
-    { name: 'description', content: 'Manage your Tuktuki name, mobile number, support and vehicle details.' },
+    { name: 'description', content: 'Manage your Tuktuki profile, settings, and support.' },
     { property: 'og:title', content: 'My Profile | Tuktuki' },
-    { property: 'og:description', content: 'Manage your Tuktuki profile and vehicle details.' },
+    { property: 'og:description', content: 'Manage your Tuktuki profile and settings.' },
     { property: 'og:type', content: 'website' },
     { name: 'twitter:card', content: 'summary' },
   ] }),
@@ -40,9 +38,6 @@ const TICKET_CATEGORIES = [
   { value: 'other', hi: '❓ अन्य पूछताछ या सहायता', en: 'Other Help / Inquiry' },
 ];
 
-/**
- * प्रोफ़ाइल फ़ोटो अपलोड करने वाला कंपोनेंट जिसमें कैमरा और गैलरी दोनों का सीधा विकल्प मिलता है
- */
 function AvatarWithPicker({
   userId,
   path,
@@ -116,20 +111,19 @@ function AvatarWithPicker({
           type="button"
           aria-label={t('Change photo', 'फ़ोटो बदलें')}
           onClick={() => setShowPicker(true)}
-          className="relative h-28 w-28 rounded-full bg-primary text-primary-foreground text-3xl font-bold flex items-center justify-center overflow-hidden ring-4 ring-primary/20 shadow-md hover:opacity-95 transition"
+          className="relative h-28 w-28 rounded-full bg-emerald-700 text-white text-3xl font-bold flex items-center justify-center overflow-hidden ring-4 ring-emerald-500/20 shadow-md hover:opacity-95 transition"
         >
           {url ? (
             <img src={url} alt={name} className="h-full w-full object-cover" />
           ) : (
             initials
           )}
-          <span className="absolute bottom-1 right-1 rounded-full bg-background text-foreground p-2 shadow-md border border-border">
-            {busy ? <Loader2 size={16} className="animate-spin text-primary" /> : <Camera size={16} />}
+          <span className="absolute bottom-1 right-1 rounded-full bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 p-2 shadow-md border border-zinc-200 dark:border-zinc-700">
+            {busy ? <Loader2 size={16} className="animate-spin text-emerald-600" /> : <Camera size={16} />}
           </span>
         </button>
       </div>
 
-      {/* Camera और Gallery के लिए अलग-अलग इनपुट */}
       <input
         ref={cameraInput}
         type="file"
@@ -146,7 +140,6 @@ function AvatarWithPicker({
         onChange={(e) => void pick(e.target.files?.[0])}
       />
 
-      {/* कैमरा या गैलरी चुनने का पॉपअप (Modal Sheet) */}
       {showPicker && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4"
@@ -205,19 +198,18 @@ function AvatarWithPicker({
         </div>
       )}
 
-      {msg && <p role="status" className="text-xs text-center text-primary font-medium mt-1">{msg}</p>}
+      {msg && <p role="status" className="text-xs text-center text-emerald-600 font-medium mt-1">{msg}</p>}
     </div>
   );
 }
 
 function ProfilePage() {
   const { t } = useLanguage();
-  const router = useRouter();
   const qc = useQueryClient();
   const saveProfile = useServerFn(updateMyProfile);
 
-  // 'main' = रैपिडो जैसा कार्ड व्यू, 'details' = पहले फ़ोटो जैसा फुल प्रोफ़ाइल पेज
-  const [view, setView] = useState<'main' | 'details'>('main');
+  // views: 'main' = मुख्य कार्ड्स, 'details' = नाम/प्रोफ़ाइल एडिट, 'settings' = पासवर्ड/डिलीट/नोटिफिकेशन
+  const [view, setView] = useState<'main' | 'details' | 'settings'>('main');
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -228,7 +220,10 @@ function ProfilePage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  // फॉर्म की वैल्यूज
+  // नोटिफिकेशन टॉगल
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  // फॉर्म वैल्यूज
   const [values, setValues] = useState<ProfileEdit & { email?: string }>({ 
     first_name: '', 
     last_name: '', 
@@ -237,7 +232,7 @@ function ProfilePage() {
     email: ''
   });
 
-  // सहायता और शिकायत स्टेट
+  // सहायता और शिकायत
   const [showSupport, setShowSupport] = useState(false);
   const [ticketCategory, setTicketCategory] = useState('payment');
   const [ticketSubject, setTicketSubject] = useState('');
@@ -251,18 +246,13 @@ function ProfilePage() {
       const { data: u } = await supabase.auth.getUser();
       if (!u.user) throw new Error('Sign in to view your profile.');
       const id = u.user.id;
-      const [p, d] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', id).maybeSingle(),
-        supabase.from('driver_profiles').select('*').eq('user_id', id).maybeSingle(),
-      ]);
-      if (p.error || d.error) throw new Error('Unable to load profile.');
+      const { data: p, error: pErr } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+      if (pErr) throw new Error('Unable to load profile.');
       const email = u.user.email ?? '';
       const cleanEmail = email.endsWith('@tuktuki.local') ? '' : email;
       return { 
         id, 
-        driver: Boolean(d.data), 
-        p: p.data, 
-        d: d.data, 
+        p, 
         phoneLogin: isPhoneLogin(u.user.email), 
         email: cleanEmail 
       };
@@ -287,9 +277,9 @@ function ProfilePage() {
   const fullName = x?.p ? `${x.p.first_name ?? ''} ${x.p.last_name ?? ''}`.trim() : '';
 
   const row = (label: string, value?: string | number | null) => (
-    <div className="list-row">
-      <span className="muted">{label}</span>
-      <strong>{value || '—'}</strong>
+    <div className="list-row flex justify-between py-2 border-b border-zinc-100 dark:border-zinc-800 text-sm">
+      <span className="text-zinc-500 dark:text-zinc-400">{label}</span>
+      <strong className="text-zinc-900 dark:text-zinc-100">{value || '—'}</strong>
     </div>
   );
 
@@ -312,11 +302,10 @@ function ProfilePage() {
     setError(''); 
     setSuccess('');
     
-    // केवल नाम और इमरजेंसी नंबर अपडेट किए जाएंगे
     const parsed = profileSaveSchema.safeParse({
       first_name: values.first_name,
-      last_name: values.last_name,
-      phone: x?.p?.phone || '', // मोबाइल नंबर वही रहेगा, बदला नहीं जाएगा
+      last_name: values.last_name || '',
+      phone: x?.p?.phone || '', 
       emergency_phone: values.emergency_phone || ''
     });
 
@@ -327,15 +316,24 @@ function ProfilePage() {
 
     setSaving(true);
     try {
-      const result = await saveProfile({ data: parsed.data });
-      if (!result.saved) {
-        setError(t('Profile could not be saved. Please try again.', 'प्रोफ़ाइल सेव नहीं हुई। कृपया फिर कोशिश करें।'));
-        return;
-      }
+      // 1. सीधे क्लाइंट साइड Supabase से नाम और इमरजेंसी नंबर अपडेट करें (RLS ऑथराइज्ड)
+      const { error: directErr } = await supabase
+        .from('profiles')
+        .update({
+          first_name: values.first_name.trim(),
+          last_name: (values.last_name || '').trim(),
+          emergency_phone: values.emergency_phone?.trim() || null,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', x?.id);
 
-      // अगर ईमेल बदला गया है तो यूज़र्स टेबल में अपडेट कर दें
-      if (values.email && values.email !== x?.email) {
-        await supabase.from('users').update({ email: values.email }).eq('id', x?.id);
+      if (directErr) {
+        // अगर क्लाइंट साइड अनुमति न हो तो बैकएंड सर्वर फ़ंक्शन चलाएं
+        const result = await saveProfile({ data: parsed.data });
+        if (!result.saved) {
+          setError(t('Profile could not be saved. Please try again.', 'प्रोफ़ाइल सेव नहीं हुई। कृपया फिर कोशिश करें।'));
+          return;
+        }
       }
 
       await qc.invalidateQueries({ queryKey: ['my-profile'] });
@@ -411,20 +409,20 @@ function ProfilePage() {
   }
 
   return (
-    <section className="app-page">
+    <section className="app-page max-w-xl mx-auto p-4">
       {/* ======================================================== */}
-      {/* 1. दूसरे फ़ोटो जैसा मुख्य पेज (Rapido Style Main Card)      */}
+      {/* 1. मुख्य स्क्रीन (फ़ोटो 2 जैसा साफ़ सुथरा Rapido स्टाइल व्यू) */}
       {/* ======================================================== */}
       {view === 'main' && (
-        <>
-          <h1 className="text-2xl font-bold mb-4">{t('Profile', 'प्रोफ़ाइल')}</h1>
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold">{t('Profile', 'प्रोफ़ाइल')}</h1>
 
-          {/* रेड बॉक्स में बना हुआ प्रोफ़ाइल कार्ड */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm overflow-hidden mb-6">
-            {/* ऊपर वाला हिस्सा (नाम, मोबाइल नंबर और तीर) */}
+          {/* प्रोफ़ाइल + रेटिंग बॉक्स (रेड लाइन वाला कार्ड) */}
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm overflow-hidden">
+            {/* ऊपर वाला हिस्सा (नाम, फ़ोन, तीर) */}
             <button
               type="button"
-              onClick={() => setView('details')}
+              onClick={() => { setView('details'); setEditing(false); }}
               className="w-full p-4 flex items-center justify-between text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition cursor-pointer"
             >
               <div className="flex items-center gap-3.5">
@@ -447,7 +445,7 @@ function ProfilePage() {
             <div className="border-t border-zinc-100 dark:border-zinc-800" />
 
             {/* नीचे वाला हिस्सा (रेटिंग) */}
-            <div className="p-4 flex items-center justify-between">
+            <div className="p-4 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-900/50">
               <div className="flex items-center gap-2.5">
                 <Star size={18} className="fill-amber-400 text-amber-400" />
                 <span className="font-semibold text-sm text-zinc-800 dark:text-zinc-200">
@@ -457,29 +455,296 @@ function ProfilePage() {
               <ChevronRight size={18} className="text-zinc-300 dark:text-zinc-600" />
             </div>
           </div>
-        </>
+
+          {/* दूसरा बॉक्स: Help & Complaints (फ़ोटो 3 जैसा) */}
+          <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/20 p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                  <HelpCircle size={22} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-blue-950 dark:text-blue-200">
+                    {t('Help & Complaints', 'Help & Complaints')}
+                  </h3>
+                  <p className="text-xs text-blue-800/80 dark:text-blue-300/80">
+                    {t('Payment issues, lost items, or app support.', 'Payment issues, lost items, or app support.')}
+                  </p>
+                </div>
+              </div>
+              <Button 
+                variant="default"
+                size="sm"
+                className="bg-emerald-800 hover:bg-emerald-900 text-white font-medium px-4 h-9 rounded-lg shrink-0"
+                onClick={() => { setShowSupport(s => !s); setTicketMsg(''); }}
+              >
+                {showSupport ? t('Close', 'Close') : t('Open', 'Open')}
+              </Button>
+            </div>
+
+            {/* शिकायत फॉर्म */}
+            {showSupport && (
+              <div className="mt-4 pt-4 border-t border-blue-200/80 dark:border-blue-900/50">
+                <form onSubmit={handleTicketSubmit} className="space-y-3">
+                  <h4 className="font-semibold text-sm text-blue-950 dark:text-blue-200 flex items-center gap-1.5">
+                    <MessageSquarePlus size={16} />
+                    {t('Submit New Complaint', 'नई शिकायत या मदद दर्ज करें')}
+                  </h4>
+
+                  <div>
+                    <label className="text-xs text-zinc-600 dark:text-zinc-400 block mb-1">
+                      {t('Select Problem Category', 'समस्या की श्रेणी चुनें')}
+                    </label>
+                    <select
+                      className="w-full text-sm p-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800"
+                      value={ticketCategory}
+                      onChange={e => setTicketCategory(e.target.value)}
+                    >
+                      {TICKET_CATEGORIES.map(c => (
+                        <option key={c.value} value={c.value}>{c.hi}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs text-zinc-600 dark:text-zinc-400 block mb-1">
+                      {t('Subject / Short Summary', 'विषय (शीर्षक)')}
+                    </label>
+                    <Input
+                      placeholder={t('e.g. Fare deducted but ride cancelled', 'उदा. पैसे कट गए पर ट्रिप शुरू नहीं हुई')}
+                      value={ticketSubject}
+                      onChange={e => setTicketSubject(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs text-zinc-600 dark:text-zinc-400 block mb-1">
+                      {t('Description (Details)', 'समस्या का पूरा विवरण लिखें')}
+                    </label>
+                    <Textarea
+                      rows={3}
+                      placeholder={t('Write your problem in detail', 'तारीख, समय, गाड़ी नंबर या जो भी बात हो विस्तार से लिखें...')}
+                      value={ticketDesc}
+                      onChange={e => setTicketDesc(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  {ticketMsg && (
+                    <p className={`p-2.5 rounded-lg text-xs font-medium ${
+                      ticketMsg.includes('सफलतापूर्वक') ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                    }`}>
+                      {ticketMsg}
+                    </p>
+                  )}
+
+                  <Button type="submit" disabled={ticketSubmitting} className="bg-emerald-800 hover:bg-emerald-900 text-white">
+                    {ticketSubmitting ? <Loader2 size={16} className="animate-spin" /> : <MessageSquarePlus size={16} />}
+                    {t('Submit Complaint', 'शिकायत दर्ज करें')}
+                  </Button>
+                </form>
+
+                {/* पुरानी शिकायतें */}
+                <div className="mt-4 pt-3 border-t border-blue-200/60 dark:border-blue-900/40">
+                  <h4 className="text-xs font-bold text-blue-900 dark:text-blue-300 flex items-center gap-1.5 mb-2">
+                    <Clock size={14} />
+                    {t('My Past Complaints', 'मेरी दर्ज शिकायतें')}
+                  </h4>
+                  {myTickets.data?.length === 0 ? (
+                    <p className="text-xs text-zinc-500">{t('No complaints submitted yet.', 'कोई शिकायत दर्ज नहीं है।')}</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {myTickets.data?.map(tk => (
+                        <div key={tk.id} className="p-2.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs">
+                          <div className="flex justify-between font-semibold">
+                            <span>{tk.subject}</span>
+                            <span className={tk.status === 'resolved' ? 'text-emerald-600' : 'text-amber-600'}>
+                              {tk.status === 'resolved' ? 'हल हो गई' : 'लंबित'}
+                            </span>
+                          </div>
+                          <p className="text-zinc-600 dark:text-zinc-400 mt-1">{tk.description}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* तीसरा बॉक्स: Settings (सेटिंग्स) बटन */}
+          <button
+            type="button"
+            onClick={() => setView('settings')}
+            className="w-full p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm flex items-center justify-between text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="h-10 w-10 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300">
+                <Settings size={22} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 leading-tight">
+                  {t('Settings', 'सेटिंग्स (Settings)')}
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  {t('Password, notifications & account management', 'पासवर्ड, नोटिफिकेशन और अकाउंट सेटिंग्स')}
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={20} className="text-zinc-400 dark:text-zinc-500" />
+          </button>
+        </div>
       )}
 
       {/* ======================================================== */}
-      {/* 2. पहले फ़ोटो जैसा फुल प्रोफ़ाइल डिटेल्स पेज (Detailed View) */}
+      {/* 2. सेटिंग्स स्क्रीन (फ़ोटो 4, 5, पासवर्ड, डिलीट, नोटिफिकेशन) */}
       {/* ======================================================== */}
-      {view === 'details' && (
-        <>
-          <div className="mb-4">
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              onClick={() => { setView('main'); setEditing(false); }} 
-              className="gap-1.5 -ml-2 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+      {view === 'settings' && (
+        <div className="space-y-4">
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            onClick={() => setView('main')} 
+            className="gap-1.5 -ml-2 text-zinc-600 dark:text-zinc-400"
+          >
+            <ArrowLeft size={16} />
+            {t('Back to Profile', 'वापस जाएं')}
+          </Button>
+
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Settings size={24} className="text-zinc-700 dark:text-zinc-300" />
+            {t('Settings', 'सेटिंग्स')}
+          </h1>
+
+          {/* A. नोटिफिकेशन टॉगल बटन */}
+          <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center">
+                <Bell size={20} />
+              </div>
+              <div>
+                <strong className="text-sm text-zinc-900 dark:text-zinc-100 block">
+                  {t('Ride & App Notifications', 'राइड एवं ऐप नोटिफिकेशन')}
+                </strong>
+                <p className="text-xs text-zinc-500">
+                  {notificationsEnabled ? t('Notifications are enabled', 'नोटिफिकेशन चालू है') : t('Notifications muted', 'नोटिफिकेशन बंद है')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotificationsEnabled(n => !n)}
+              className={`w-12 h-6 flex items-center rounded-full p-1 transition duration-300 cursor-pointer ${
+                notificationsEnabled ? 'bg-emerald-600 justify-end' : 'bg-zinc-300 dark:bg-zinc-700 justify-start'
+              }`}
             >
-              <ArrowLeft size={16} />
-              {t('Back to Profile', 'वापस जाएं')}
+              <div className="bg-white w-4 h-4 rounded-full shadow-md transform transition" />
+            </button>
+          </div>
+
+          {/* B. पासवर्ड बदलें (फ़ोटो 4 जैसा) */}
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <KeyRound size={20} className="text-emerald-700" />
+              <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                {t('Change password', 'Change password')}
+              </h2>
+            </div>
+            {x?.p ? <ChangePassword phone={x.p.phone} /> : null}
+          </div>
+
+          {/* C. लॉग आउट बटन */}
+          <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm flex items-center justify-between">
+            <div>
+              <strong className="text-sm text-zinc-900 dark:text-zinc-100 block">
+                {t('Log out of account', 'खाते से लॉग आउट करें')}
+              </strong>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                {t('Switch accounts or sign in later.', 'दूसरे नंबर से लॉग इन करने के लिए यहाँ से लॉग आउट करें।')}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut}>
+              {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
+              {t('Log out', 'लॉग आउट')}
             </Button>
           </div>
 
-          <h1 className="text-2xl font-bold mb-2">{t('My Profile', 'मेरी प्रोफ़ाइल')}</h1>
+          {/* D. खाता डिलीट करें (फ़ोटो 5 जैसा लाल रंग का चेतावनी बॉक्स) */}
+          <div className="rounded-2xl border border-red-200 dark:border-red-950/50 bg-red-50/40 dark:bg-red-950/10 p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <strong className="text-sm font-bold text-red-600 block">
+                  {t('Delete Account', 'Delete Account')}
+                </strong>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 mb-3">
+                  {t('Once deleted, all your profile data and wallet records will be permanently removed.', 'Once deleted, all your profile data and wallet records will be permanently removed.')}
+                </p>
 
-          {/* प्रोफ़ाइल फ़ोटो (कैमरा व गैलरी सपोर्ट के साथ) */}
+                {deleteError && <p className="text-xs text-red-600 font-medium mb-2">{deleteError}</p>}
+
+                {!confirmDelete ? (
+                  <Button 
+                    variant="destructive" 
+                    size="sm" 
+                    className="bg-red-600 hover:bg-red-700 text-white font-medium gap-1.5"
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 size={15} />
+                    {t('Delete My Account', 'Delete My Account')}
+                  </Button>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-xs text-red-700 dark:text-red-300 font-semibold">
+                      {t('Are you sure? This cannot be undone.', 'क्या आप वाकई खाता हटाना चाहते हैं? यह वापस नहीं हो सकता।')}
+                    </p>
+                    <div className="flex gap-2">
+                      <Button 
+                        variant="destructive" 
+                        size="sm" 
+                        className="bg-red-700 hover:bg-red-800 text-white"
+                        onClick={handleDeleteAccount} 
+                        disabled={deleting}
+                      >
+                        {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                        {t('Yes, Delete Permanently', 'हाँ, हमेशा के लिए हटाएं')}
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        onClick={() => { setConfirmDelete(false); setDeleteError(''); }} 
+                        disabled={deleting}
+                      >
+                        {t('Cancel', 'रद्द करें')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* 3. प्रोफ़ाइल डिटेल्स व एडिट स्क्रीन (फ़ोटो 1 जैसा)            */}
+      {/* ======================================================== */}
+      {view === 'details' && (
+        <div className="space-y-4">
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            onClick={() => { setView('main'); setEditing(false); }} 
+            className="gap-1.5 -ml-2 text-zinc-600 dark:text-zinc-400"
+          >
+            <ArrowLeft size={16} />
+            {t('Back to Profile', 'वापस जाएं')}
+          </Button>
+
+          <h1 className="text-2xl font-bold">{t('My Profile', 'मेरी प्रोफ़ाइल')}</h1>
+
+          {/* कैमरा व गैलरी से फ़ोटो अपलोड */}
           {x?.p && (
             <AvatarWithPicker
               userId={x.p.id}
@@ -489,47 +754,45 @@ function ProfilePage() {
             />
           )}
 
-          {q.isPending && <p role="status">{t('Loading profile…', 'प्रोफ़ाइल खुल रही है…')}</p>}
-          {error && <p className="form-error" role="alert">{error}</p>}
-          {success && <p className="text-primary font-medium" role="status">{success}</p>}
+          {error && <p className="text-xs p-2.5 rounded-lg bg-red-100 text-red-700 font-medium">{error}</p>}
+          {success && <p className="text-xs p-2.5 rounded-lg bg-emerald-100 text-emerald-700 font-medium">{success}</p>}
 
-          <div className="panel mt-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-4">
             {editing ? (
-              /* एडिट फॉर्म (मोबाइल, जन्मतिथि और लिंग लॉक रहेंगे) */
-              <form onSubmit={submit} className="signup-fields" noValidate>
-                <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-200 mb-3 flex items-center gap-2">
+              <form onSubmit={submit} className="space-y-3" noValidate>
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
                   <ShieldCheck size={16} className="shrink-0 text-amber-600" />
-                  <span>{t('Mobile number, DOB, and Gender are permanently locked for security.', 'सुरक्षा कारणों से मोबाइल नंबर, जन्मतिथि और लिंग नहीं बदले जा सकते।')}</span>
+                  <span>{t('Mobile number, DOB, and Gender are permanently locked for security.', 'Mobile number, DOB, and Gender are permanently locked for security.')}</span>
                 </div>
 
-                <label className="field" htmlFor="profile-first_name">
-                  {t('First name', 'पहला नाम')}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {t('First name', 'First name')}
                   <Input 
-                    id="profile-first_name" 
                     type="text" 
                     required 
+                    className="mt-1"
                     value={values.first_name} 
                     disabled={saving} 
                     onChange={e => setValues(v => ({ ...v, first_name: e.target.value }))} 
                   />
                 </label>
 
-                <label className="field" htmlFor="profile-last_name">
-                  {t('Last name', 'उपनाम')}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {t('Last name', 'Last name')}
                   <Input 
-                    id="profile-last_name" 
                     type="text" 
+                    className="mt-1"
                     value={values.last_name} 
                     disabled={saving} 
                     onChange={e => setValues(v => ({ ...v, last_name: e.target.value }))} 
                   />
                 </label>
 
-                {/* लॉक किया हुआ लिंग (Gender) */}
-                <label className="field">
-                  <div className="flex items-center justify-between">
-                    <span>{t('Gender', 'लिंग')}</span>
-                    <span className="text-xs text-muted flex items-center gap-1"><Lock size={12} /> {t('Locked', 'लॉक')}</span>
+                {/* लॉक जेंडर */}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <div className="flex items-center justify-between mb-1">
+                    <span>{t('Gender', 'Gender')}</span>
+                    <span className="text-xs text-zinc-400 flex items-center gap-1"><Lock size={12} /> {t('Locked', 'Locked')}</span>
                   </div>
                   <Input 
                     type="text" 
@@ -539,11 +802,11 @@ function ProfilePage() {
                   />
                 </label>
 
-                {/* लॉक की हुई जन्मतिथि (Date of Birth) */}
-                <label className="field">
-                  <div className="flex items-center justify-between">
-                    <span>{t('Date of birth', 'जन्मतिथि')}</span>
-                    <span className="text-xs text-muted flex items-center gap-1"><Lock size={12} /> {t('Locked', 'लॉक')}</span>
+                {/* लॉक DOB */}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <div className="flex items-center justify-between mb-1">
+                    <span>{t('Date of birth', 'Date of birth')}</span>
+                    <span className="text-xs text-zinc-400 flex items-center gap-1"><Lock size={12} /> {t('Locked', 'Locked')}</span>
                   </div>
                   <Input 
                     type="text" 
@@ -553,24 +816,11 @@ function ProfilePage() {
                   />
                 </label>
 
-                {/* ईमेल (Editable) */}
-                <label className="field" htmlFor="profile-email">
-                  {t('Email', 'ईमेल')}
-                  <Input 
-                    id="profile-email" 
-                    type="email" 
-                    placeholder="example@mail.com"
-                    value={values.email} 
-                    disabled={saving} 
-                    onChange={e => setValues(v => ({ ...v, email: e.target.value }))} 
-                  />
-                </label>
-
-                {/* लॉक किया हुआ मोबाइल नंबर (Mobile Number) */}
-                <label className="field">
-                  <div className="flex items-center justify-between">
-                    <span>{t('Mobile', 'मोबाइल')}</span>
-                    <span className="text-xs text-muted flex items-center gap-1"><Lock size={12} /> {t('Locked', 'लॉक')}</span>
+                {/* लॉक मोबाइल */}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <div className="flex items-center justify-between mb-1">
+                    <span>{t('Mobile', 'Mobile')}</span>
+                    <span className="text-xs text-zinc-400 flex items-center gap-1"><Lock size={12} /> {t('Locked', 'Locked')}</span>
                   </div>
                   <Input 
                     type="tel" 
@@ -580,266 +830,51 @@ function ProfilePage() {
                   />
                 </label>
 
-                {/* आपातकालीन मोबाइल (Emergency Mobile) */}
-                <label className="field" htmlFor="profile-emergency">
-                  {t('Emergency mobile', 'आपातकालीन मोबाइल')}
+                {/* आपातकालीन संपर्क (Editable) */}
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {t('Emergency mobile', 'Emergency mobile')}
                   <Input 
-                    id="profile-emergency" 
                     type="tel" 
                     inputMode="numeric"
                     maxLength={10}
                     placeholder="10 digit number"
+                    className="mt-1"
                     value={values.emergency_phone} 
                     disabled={saving} 
                     onChange={e => setValues(v => ({ ...v, emergency_phone: e.target.value }))} 
                   />
                 </label>
 
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button type="submit" disabled={saving}>
-                    <Save size={16} />
-                    {saving ? t('Saving…', 'सेव हो रहा है…') : t('Save changes', 'बदलाव सेव करें')}
+                <div className="flex gap-2 pt-2">
+                  <Button type="submit" disabled={saving} className="bg-emerald-800 hover:bg-emerald-900 text-white">
+                    <Save size={15} />
+                    {saving ? t('Saving…', 'सेव हो रहा है…') : t('Save changes', 'Save changes')}
                   </Button>
                   <Button type="button" variant="outline" disabled={saving} onClick={() => { setEditing(false); setError(''); }}>
-                    <X size={16} />
-                    {t('Cancel', 'रद्द करें')}
+                    <X size={15} />
+                    {t('Cancel', 'Cancel')}
                   </Button>
                 </div>
               </form>
             ) : (
-              /* व्यू मोड (View Details - जैसा पहले फ़ोटो में था) */
-              <>
-                <div className="flex justify-end mb-2">
-                  <Button variant="outline" size="sm" onClick={startEdit} disabled={!x?.p}>
-                    <Pencil size={15} />
-                    {t('Edit profile', 'प्रोफ़ाइल बदलें')}
+              <div>
+                <div className="flex justify-end mb-3">
+                  <Button variant="outline" size="sm" onClick={startEdit} disabled={!x?.p} className="gap-1.5 text-xs">
+                    <Pencil size={14} />
+                    {t('Edit profile', 'Edit profile')}
                   </Button>
                 </div>
-                {row(t('Name', 'नाम'), fullName)}
-                {row(t('Gender', 'लिंग'), x?.p?.gender === 'female' ? t('Female', 'महिला') : x?.p?.gender === 'male' ? t('Male', 'पुरुष') : x?.p?.gender || '—')}
-                {row(t('Date of birth', 'जन्मतिथि'), x?.p?.dob || '—')}
-                {row(t('Email', 'ईमेल'), x?.email || '—')}
-                {row(t('Mobile', 'मोबाइल'), x?.p?.phone)}
-                {row(t('Emergency mobile', 'आपातकालीन मोबाइल'), x?.p?.emergency_phone || '—')}
-                {row(t('Member since', 'सदस्य बने'), x?.p?.created_at ? new Date(x.p.created_at).toLocaleDateString('hi-IN', { month: 'short', year: 'numeric' }) : '—')}
-              </>
+                {row(t('Name', 'Name'), fullName)}
+                {row(t('Gender', 'Gender'), x?.p?.gender === 'female' ? t('Female', 'महिला') : x?.p?.gender === 'male' ? t('Male', 'पुरुष') : x?.p?.gender || '—')}
+                {row(t('Date of birth', 'Date of birth'), x?.p?.dob || '—')}
+                {row(t('Mobile', 'Mobile'), x?.p?.phone)}
+                {row(t('Emergency mobile', 'Emergency mobile'), x?.p?.emergency_phone || '—')}
+                {row(t('Member since', 'Member since'), x?.p?.created_at ? new Date(x.p.created_at).toLocaleDateString('hi-IN', { month: 'short', year: 'numeric' }) : '—')}
+              </div>
             )}
           </div>
-        </>
+        </div>
       )}
-
-      {/* ======================================================== */}
-      {/* 3. अन्य सेटिंग्स: पासवर्ड, सहायता, लॉग आउट, अकाउंट डिलीट    */}
-      {/* ======================================================== */}
-      {x?.p && <ChangePassword phone={x.p.phone} />}
-
-      {/* सहायता एवं शिकायत (Help & Support) */}
-      <div className="panel" style={{ marginTop: '1.5rem', border: '1px solid #bfdbfe', background: '#eff6ff' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <HelpCircle size={22} style={{ color: '#2563eb' }} />
-            <div>
-              <strong style={{ fontSize: '1.05rem', color: '#1e3a8a' }}>
-                {t('Help & Complaints', 'सहायता एवं शिकायत')}
-              </strong>
-              <p className="muted small" style={{ margin: '0.15rem 0 0' }}>
-                {t('Payment issues, lost items, or app support.', 'पेमेंट समस्या, खोया सामान या कोई भी शिकायत दर्ज करें।')}
-              </p>
-            </div>
-          </div>
-          <Button 
-            variant={showSupport ? 'outline' : 'default'}
-            size="sm"
-            onClick={() => { setShowSupport(s => !s); setTicketMsg(''); }}
-          >
-            {showSupport ? t('Close', 'बंद करें') : t('Open', 'खोलें')}
-          </Button>
-        </div>
-
-        {showSupport && (
-          <div style={{ marginTop: '1.25rem', paddingTop: '1.25rem', borderTop: '1px solid #dbeafe' }}>
-            <form onSubmit={handleTicketSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <h3 style={{ margin: 0, fontSize: '0.95rem', color: '#1e40af' }}>
-                <MessageSquarePlus size={16} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '4px' }} />
-                {t('Submit New Complaint', 'नई शिकायत या मदद दर्ज करें')}
-              </h3>
-
-              <div>
-                <label className="small muted" style={{ display: 'block', marginBottom: '4px' }}>
-                  {t('Select Problem Category', 'समस्या की श्रेणी चुनें')}
-                </label>
-                <select
-                  className="input"
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}
-                  value={ticketCategory}
-                  onChange={e => setTicketCategory(e.target.value)}
-                >
-                  {TICKET_CATEGORIES.map(c => (
-                    <option key={c.value} value={c.value}>{c.hi}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="small muted" style={{ display: 'block', marginBottom: '4px' }}>
-                  {t('Subject / Short Summary', 'विषय (छोटा शीर्षक)')}
-                </label>
-                <Input
-                  placeholder={t('e.g. Fare deducted but ride cancelled', 'उदा. पैसे कट गए पर ट्रिप शुरू नहीं हुई')}
-                  value={ticketSubject}
-                  onChange={e => setTicketSubject(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="small muted" style={{ display: 'block', marginBottom: '4px' }}>
-                  {t('Description (Details)', 'समस्या का पूरा विवरण लिखें')}
-                </label>
-                <Textarea
-                  rows={3}
-                  placeholder={t('Write your problem in detail', 'तारीख, समय, गाड़ी नंबर या जो भी बात हो विस्तार से लिखें...')}
-                  value={ticketDesc}
-                  onChange={e => setTicketDesc(e.target.value)}
-                  required
-                />
-              </div>
-
-              {ticketMsg && (
-                <p style={{
-                  margin: '0.25rem 0',
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '6px',
-                  fontSize: '0.85rem',
-                  background: ticketMsg.includes('सफलतापूर्वक') ? '#dcfce7' : '#fee2e2',
-                  color: ticketMsg.includes('सफलतापूर्वक') ? '#166534' : '#991b1b',
-                }}>
-                  {ticketMsg}
-                </p>
-              )}
-
-              <Button type="submit" disabled={ticketSubmitting} style={{ alignSelf: 'flex-start' }}>
-                {ticketSubmitting ? <Loader2 size={16} className="animate-spin" /> : <MessageSquarePlus size={16} />}
-                {t('Submit Complaint', 'शिकायत दर्ज करें')}
-              </Button>
-            </form>
-
-            {/* पिछली शिकायतें */}
-            <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid #dbeafe' }}>
-              <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem', color: '#1e40af' }}>
-                <Clock size={16} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '4px' }} />
-                {t('My Past Complaints & Status', 'मेरी दर्ज शिकायतें व स्टेटस')}
-              </h3>
-
-              {myTickets.isLoading && <p className="small muted">{t('Loading tickets…', 'शिकायतें लोड हो रही हैं…')}</p>}
-              
-              {myTickets.data && myTickets.data.length === 0 && (
-                <p className="small muted">{t('No complaints submitted yet.', 'आपने अभी तक कोई शिकायत दर्ज नहीं की है।')}</p>
-              )}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {myTickets.data?.map(tk => {
-                  const isResolved = tk.status === 'resolved';
-                  const isProgress = tk.status === 'in_progress';
-                  return (
-                    <div key={tk.id} style={{
-                      background: '#fff',
-                      borderRadius: '8px',
-                      padding: '0.75rem 1rem',
-                      border: `1px solid ${isResolved ? '#bbf7d0' : isProgress ? '#bfdbfe' : '#fef08a'}`
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                        <strong style={{ fontSize: '0.9rem' }}>{tk.subject}</strong>
-                        <span style={{
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: '12px',
-                          background: isResolved ? '#dcfce7' : isProgress ? '#dbeafe' : '#fef9c3',
-                          color: isResolved ? '#15803d' : isProgress ? '#1d4ed8' : '#854d0e',
-                        }}>
-                          {isResolved ? '🟢 हल हो गई (Resolved)' : isProgress ? '🔵 प्रक्रिया में (In Progress)' : '🟡 लंबित (Open)'}
-                        </span>
-                      </div>
-
-                      <p className="small" style={{ margin: '0.25rem 0 0.5rem', color: '#475569' }}>
-                        {tk.description}
-                      </p>
-
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'flex', justifyContent: 'space-between' }}>
-                        <span>श्रेणी: {TICKET_CATEGORIES.find(c => c.value === tk.category)?.hi || tk.category}</span>
-                        <span>{new Date(tk.created_at).toLocaleDateString('hi-IN')}</span>
-                      </div>
-
-                      {tk.admin_notes && (
-                        <div style={{
-                          marginTop: '0.5rem',
-                          padding: '0.5rem 0.75rem',
-                          background: '#f8fafc',
-                          borderRadius: '6px',
-                          borderLeft: '3px solid #2563eb',
-                          fontSize: '0.8rem',
-                          color: '#1e293b'
-                        }}>
-                          <strong>{t('Admin Reply: ', 'एडमिन का समाधान/उत्तर: ')}</strong>
-                          {tk.admin_notes}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* लॉग आउट सेक्शन */}
-      <div className="panel" style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <strong>{t('Log out of account', 'खाते से लॉग आउट करें')}</strong>
-          <p className="muted small" style={{ margin: '0.25rem 0 0' }}>{t('Switch accounts or sign in later.', 'दूसरे नंबर से लॉग इन करने के लिए यहाँ से लॉग आउट करें।')}</p>
-        </div>
-        <Button variant="outline" onClick={handleLogout} disabled={loggingOut}>
-          {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
-          {t('Log out', 'लॉग आउट')}
-        </Button>
-      </div>
-
-      {/* अकाउंट डिलीट सेक्शन */}
-      <div className="panel" style={{ marginTop: '1rem', borderColor: 'hsl(var(--destructive) / 0.3)', background: 'hsl(var(--destructive) / 0.04)' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-          <AlertTriangle size={20} className="text-destructive" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <div style={{ flex: 1 }}>
-            <strong className="text-destructive">{t('Delete Account', 'खाता हमेशा के लिए हटाएं')}</strong>
-            <p className="muted small" style={{ margin: '0.25rem 0 0.75rem' }}>
-              {t('Once deleted, all your profile data and wallet records will be permanently removed.', 'खाता डिलीट होने पर आपकी प्रोफ़ाइल और डेटा हमेशा के लिए मिट जाएँगे।')}
-            </p>
-
-            {deleteError && <p className="form-error" role="alert" style={{ marginBottom: '0.5rem' }}>{deleteError}</p>}
-
-            {!confirmDelete ? (
-              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} />
-                {t('Delete My Account', 'मेरा खाता डिलीट करें')}
-              </Button>
-            ) : (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-                <span className="small text-destructive" style={{ fontWeight: 600 }}>
-                  {t('Are you sure? This cannot be undone.', 'क्या आप वाकई खाता हटाना चाहते हैं? यह वापस नहीं हो सकता।')}
-                </span>
-                <Button variant="destructive" size="sm" onClick={handleDeleteAccount} disabled={deleting}>
-                  {deleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                  {t('Yes, Delete Permanently', 'हाँ, हमेशा के लिए हटाएं')}
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => { setConfirmDelete(false); setDeleteError(''); }} disabled={deleting}>
-                  {t('Cancel', 'रद्द करें')}
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
     </section>
   );
 }
