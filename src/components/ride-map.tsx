@@ -258,7 +258,13 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
         </div>
       )}
 
-      <button type="button" className="map-toggle absolute top-3 right-3 z-20" onClick={() => setSatOn(v => !v)}>
+       <button
+        type="button"
+        className={`absolute right-3 z-20 px-3 py-1.5 text-xs font-semibold bg-white/95 dark:bg-zinc-900/95 text-foreground backdrop-blur-md rounded-xl shadow-md border border-black/10 dark:border-white/10 hover:bg-white dark:hover:bg-zinc-800 transition ${
+          followDriver && driver ? 'top-20' : 'top-3'
+        }`}
+        onClick={() => setSatOn((v) => !v)}
+      >
         {satOn ? 'Map' : 'Satellite'}
       </button>
     </div>
