@@ -129,14 +129,14 @@ function WalletPage() {
     <section className="app-page">
       <h1>{t('My Wallet', 'बटुआ')}</h1>
 
-      <div className="wallet-cards">
-        <div className="stat-card">
-          <span>{t('Balance', 'बैलेंस')}</span>
-          <strong>₹{d ? Math.max(d.balance, 0).toFixed(2) : '—'}</strong>
+            <div className="wallet-cards">
+        <div className="rounded-2xl p-4 shadow-sm bg-[#064e3b] dark:bg-[#064e3b] text-white border border-[#047857]/30">
+          <span className="block text-xs font-medium text-emerald-100/90">{t('Balance', 'बैलेंस')}</span>
+          <strong className="block text-2xl font-bold text-white mt-1">₹{d ? Math.max(d.balance, 0).toFixed(2) : '—'}</strong>
         </div>
-        <div className={'stat-card' + (dues ? ' due' : '')}>
-          <span>{t('Dues', 'बकाया')}</span>
-          <strong>₹{dues.toFixed(2)}</strong>
+        <div className="rounded-2xl p-4 shadow-sm bg-[#991b1b] dark:bg-[#991b1b] text-white border border-[#dc2626]/30">
+          <span className="block text-xs font-medium text-rose-100/90">{t('Dues', 'बकाया')}</span>
+          <strong className="block text-2xl font-bold text-white mt-1">₹{dues.toFixed(2)}</strong>
         </div>
       </div>
 
