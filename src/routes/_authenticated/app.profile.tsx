@@ -440,20 +440,6 @@ function ProfilePage() {
               </div>
               <ChevronRight size={20} className="text-zinc-400 dark:text-zinc-500" />
             </button>
-
-            {/* बीच की डिवाइडर लाइन */}
-            <div className="border-t border-zinc-100 dark:border-zinc-800" />
-
-            {/* नीचे वाला हिस्सा (रेटिंग) */}
-            <div className="p-4 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-900/50">
-              <div className="flex items-center gap-2.5">
-                <Star size={18} className="fill-amber-400 text-amber-400" />
-                <span className="font-semibold text-sm text-zinc-800 dark:text-zinc-200">
-                  4.85 {t('My Rating', 'मेरी रेटिंग')}
-                </span>
-              </div>
-              <ChevronRight size={18} className="text-zinc-300 dark:text-zinc-600" />
-            </div>
           </div>
 
           {/* दूसरा बॉक्स: Help & Complaints (फ़ोटो 3 जैसा) */}
