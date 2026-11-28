@@ -201,16 +201,6 @@ function ProfilePage() {
   return <section className="app-page">
     <h1>{t('My Profile', 'मेरी प्रोफ़ाइल')}</h1>
     {x?.p && <ProfileAvatar userId={x.p.id} path={x.p.photo_path} name={`${x.p.first_name} ${x.p.last_name}`} onSaved={() => void qc.invalidateQueries({ queryKey: ['my-profile'] })} />}
-    
-    <div className="panel">{x?.driver ? <>
-      <p className="muted">{t('Switch mode with the same number', 'एक ही नंबर से मोड बदलें')}</p>
-      <div className="mode-switch">{(['rider', 'driver'] as const).map(m => <Button key={m} variant={mode === m ? 'default' : 'outline'} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'rider' ? t('🚶 Rider mode', '🚶 सवारी मोड') : t('🛺 Driver mode', '🛺 ड्राइवर मोड')}</Button>)}</div>
-    </> : <>
-      <p>{t('Want to earn? Become a driver with this same number.', 'कमाना चाहते हैं? इसी नंबर से ड्राइवर बनें।')}</p>
-      <Button disabled={busy || !x} onClick={become}>{t('Become a driver', 'ड्राइवर बनें')}</Button>
-      <p className="muted small">{t('Admin will verify your vehicle documents before you can go online.', 'ऑनलाइन होने से पहले एडमिन आपके दस्तावेज़ जाँचेगा।')}</p>
-    </>}</div>
-
     {q.isPending && <p role="status">{t('Loading profile…', 'प्रोफ़ाइल खुल रही है…')}</p>}
     {q.isError && <p className="form-error" role="alert">{t('Unable to load profile. Please try again.', 'प्रोफ़ाइल नहीं खुली। फिर कोशिश करें।')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -227,7 +217,12 @@ function ProfilePage() {
     </form> : <>
       <div className="flex justify-end"><Button variant="outline" onClick={edit} disabled={!x?.p}><Pencil size={16} />{t('Edit profile', 'प्रोफ़ाइल बदलें')}</Button></div>
       {row(t('Name', 'नाम'), x ? `${x.p?.first_name ?? ''} ${x.p?.last_name ?? ''}`.trim() : '')}
-      {row(t('Email', 'ईमेल'), x?.email)}{row(t('Mobile', 'मोबाइल'), x?.p?.phone)}{row(t('Emergency mobile', 'आपातकालीन मोबाइल'), x?.p?.emergency_phone)}
+      {row(t('Gender', 'लिंग'), x?.p?.gender === 'female' ? t('Female', 'महिला') : x?.p?.gender === 'male' ? t('Male', 'पुरुष') : x?.p?.gender || '—')}
+      {row(t('Date of birth', 'जन्मतिथि'), x?.p?.dob || '—')}
+      {row(t('Email', 'ईमेल'), x?.email)}
+      {row(t('Mobile', 'मोबाइल'), x?.p?.phone)}
+      {row(t('Emergency mobile', 'आपातकालीन मोबाइल'), x?.p?.emergency_phone)}
+      {row(t('Member since', 'सदस्य बने'), x?.p?.created_at ? new Date(x.p.created_at).toLocaleDateString('hi-IN', { month: 'short', year: 'numeric' }) : '—')}
     </>}</div>
 
     {x?.d && <><h2>{t('Vehicle credentials', 'वाहन विवरण')}</h2><div className="panel">
