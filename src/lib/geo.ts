@@ -7,6 +7,37 @@ export type Place = { label: string; pos: LatLng };
 export type Suggestion = { label: string; id: string; pos?: LatLng };
 export type RoadRoute = { km: number; minutes: number; line: LatLng[] };
 
+const EARTH_RADIUS_METERS = 6_371_008.8;
+
+export function distanceToRouteMeters(point: LatLng, line: LatLng[]): number {
+  if (line.length < 2) return Number.POSITIVE_INFINITY;
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const latitude = radians(point[0]);
+  let closest = Number.POSITIVE_INFINITY;
+
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const start = line[index];
+    const end = line[index + 1];
+    if (!start || !end) continue;
+
+    const project = (coordinate: LatLng): [number, number] => [
+      radians(coordinate[1] - point[1]) * Math.cos(latitude) * EARTH_RADIUS_METERS,
+      radians(coordinate[0] - point[0]) * EARTH_RADIUS_METERS,
+    ];
+    const a = project(start);
+    const b = project(end);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lengthSquared = dx * dx + dy * dy;
+    const fraction = lengthSquared === 0
+      ? 0
+      : Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / lengthSquared));
+    closest = Math.min(closest, Math.hypot(a[0] + fraction * dx, a[1] + fraction * dy));
+  }
+
+  return closest;
+}
+
 let session: any = null;
 
 export async function searchPlaces(q: string, near?: LatLng | null, signal?: AbortSignal): Promise<Suggestion[]> {

@@ -32,3 +32,5 @@ use the editor.
 ## Project rules
 
 - Keep wallet adjustments in an authenticated TanStack server function; check trip ownership before invoking the existing external database RPC to protect rider balances.
+- Keep live-route recalculation limited to off-route movement with a cooldown, because Google Maps route requests may incur charges.
+- Show only trip-authorized driver locations on the rider map; the existing external access rules do not expose all active drivers to riders.
