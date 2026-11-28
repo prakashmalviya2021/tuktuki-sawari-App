@@ -6,6 +6,8 @@ export const profileEditSchema = z.object({
   last_name: z.string().trim().max(100).default(''),
   phone: mobile,
   emergency_phone: z.union([mobile, z.literal('')]),
+  gender: z.string().optional().nullable(),
+  dob: z.string().optional().nullable(),
 }).strict();
 export type ProfileEdit = z.infer<typeof profileEditSchema>;
 export function isDuplicateMobile(error: { code?: string | undefined; message?: string | undefined }) {
