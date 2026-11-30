@@ -95,18 +95,14 @@ function Index() {
     }
   }, [setAdsHidden]);
 
-  // 4. रोल अनुसार (सवारी को सवारी, ड्राइवर को ड्राइवर) और GPS दूरी अनुसार विज्ञापन फ़िल्टर
-  const nearAds = adsHidden
-    ? []
-    : adsNear(
-        data.ads.filter((a) => {
-          if (activeRole === 'driver') return a.target_app === 'both' || a.target_app === 'driver';
-          if (activeRole === 'rider') return a.target_app === 'both' || a.target_app === 'rider';
-          return true; // सामान्य वेब विज़िटर को दोनों
-        }),
-        pos
-      );
+    // 4. रोल अनुसार (सवारी को सवारी, दोनों को दोनों) और GPS दूरी अनुसार विज्ञापन फ़िल्टर
+  const filteredAds = (data?.ads ?? []).filter((a) => {
+    if (activeRole === 'driver') return a.target_app === 'both' || a.target_app === 'driver';
+    if (activeRole === 'rider') return a.target_app === 'both' || a.target_app === 'rider';
+    return true;
+  });
 
+  const nearAds = adsHidden ? [] : adsNear(filteredAds, pos);
   const [idx, setIdx] = useState(0);
 
   // 5. नीचे की पट्टी के विज्ञापन 12 सेकंड में बदलेंगे
