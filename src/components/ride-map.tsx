@@ -26,12 +26,12 @@ function vehicleIcon(category: string | undefined): string {
 type RideMapProps = {
   pickup: LatLng | null;
   drop: LatLng | null;
-  route?: LatLng[] | null;
-  me?: LatLng | null;
-  driver?: LatLng | null;
-  vehicleCategory?: string;
-  followDriver?: boolean;
-  onPick?: (point: LatLng) => void;
+  route?: LatLng[] | null | undefined;
+  me?: LatLng | null | undefined;
+  driver?: LatLng | null | undefined;
+  vehicleCategory?: string | undefined;
+  followDriver?: boolean | undefined;
+  onPick?: ((point: LatLng) => void) | undefined;
 };
 
 export default function RideMap({ pickup, drop, route, me, driver, vehicleCategory, followDriver = false, onPick }: RideMapProps) {

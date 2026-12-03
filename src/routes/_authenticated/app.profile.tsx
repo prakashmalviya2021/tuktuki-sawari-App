@@ -314,6 +314,12 @@ function ProfilePage() {
       return;
     }
 
+    const profileId = x?.id;
+    if (!profileId) {
+      setError(t('Profile could not be saved. Please try again.', 'प्रोफ़ाइल सेव नहीं हुई। कृपया फिर कोशिश करें।'));
+      return;
+    }
+
     setSaving(true);
     try {
       // 1. सीधे क्लाइंट साइड Supabase से नाम और इमरजेंसी नंबर अपडेट करें (RLS ऑथराइज्ड)
@@ -325,7 +331,7 @@ function ProfilePage() {
           emergency_phone: values.emergency_phone?.trim() || null,
           updated_at: new Date().toISOString()
         })
-        .eq('id', x?.id);
+        .eq('id', profileId);
 
       if (directErr) {
         // अगर क्लाइंट साइड अनुमति न हो तो बैकएंड सर्वर फ़ंक्शन चलाएं
