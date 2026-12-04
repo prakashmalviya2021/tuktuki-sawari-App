@@ -2,10 +2,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadGoogleMaps } from '@/lib/google-maps';
 import type { LatLng } from '@/lib/geo';
-import { Navigation, Clock, MapPin, LocateFixed, Layers, Car } from 'lucide-react';
+import { Navigation, LocateFixed, Layers, Car, Gauge, MapPin } from 'lucide-react';
 
 const toMapPoint = (point: LatLng) => ({ lat: point[0], lng: point[1] });
 
+// दो बिंदुओं के बीच मीटर में सटीक दूरी
+function haversineMeters(a: LatLng, b: LatLng): number {
+  const R = 6371000;
+  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
+  const dLng = ((b[1] - a[1]) * Math.PI) / 180;
+  const lat1 = (a[0] * Math.PI) / 180;
+  const lat2 = (b[0] * Math.PI) / 180;
+  const x =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.sin(dLng / 2) * Math.sin(dLng / 2) * Math.cos(lat1) * Math.cos(lat2);
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+// गाड़ी की दिशा (Heading/Bearing)
 function computeHeading(from: LatLng, to: LatLng): number {
   const lat1 = (from[0] * Math.PI) / 180;
   const lat2 = (to[0] * Math.PI) / 180;
@@ -15,6 +29,7 @@ function computeHeading(from: LatLng, to: LatLng): number {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
+// गाड़ी का आइकन
 function vehicleIcon(category: string | undefined): string {
   const normalized = category?.toLowerCase() ?? '';
   if (normalized.includes('bike')) return '🏍️';
@@ -31,10 +46,21 @@ type RideMapProps = {
   driver?: LatLng | null | undefined;
   vehicleCategory?: string | undefined;
   followDriver?: boolean | undefined;
+  speed?: number | null | undefined; // ड्राइवर ऐप के लिए सीधी स्पीड (km/h)
   onPick?: ((point: LatLng) => void) | undefined;
 };
 
-export default function RideMap({ pickup, drop, route, me, driver, vehicleCategory, followDriver = false, onPick }: RideMapProps) {
+export default function RideMap({
+  pickup,
+  drop,
+  route,
+  me,
+  driver,
+  vehicleCategory,
+  followDriver = false,
+  speed: initialSpeed,
+  onPick,
+}: RideMapProps) {
   const element = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const pickupMarker = useRef<any>(null);
@@ -48,75 +74,164 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
   const driverAnimation = useRef<number | null>(null);
   const lastFitKey = useRef('');
   const lastHeading = useRef(0);
+  const prevDriverPos = useRef<LatLng | null>(null);
+  const prevDriverTime = useRef<number>(Date.now());
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
 
   const [satOn, setSatOn] = useState(false);
-  const [trafficOn, setTrafficOn] = useState(false);
+  const [trafficOn, setTrafficOn] = useState(true); // नेविगेशन में ट्रैफ़िक हमेशा ऑन रहेगा
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState('');
 
-  // 1. Google Maps शुरू करना (असली Google Maps सेटिंग्स के साथ)
+  // लाइव स्पीड और बची हुई दूरी/समय की स्टेट
+  const [currentSpeed, setCurrentSpeed] = useState<number>(0);
+  const [remainingKm, setRemainingKm] = useState<number | null>(null);
+  const [remainingMins, setRemainingMins] = useState<number | null>(null);
+  const [etaTime, setEtaTime] = useState<string>('');
+
+  // 1. Google Maps शुरू करना (असली 3D नेविगेशन सेटिंग्स)
   useEffect(() => {
     let cancelled = false;
-    void loadGoogleMaps().then(g => {
-      if (cancelled || !element.current) return;
-      const initialCenter = me ?? pickup ?? driver ?? [22.7196, 75.8577];
-      const instance = new g.maps.Map(element.current, {
-        center: toMapPoint(initialCenter),
-        zoom: 14,
-        tilt: 0,
-        heading: 0,
-        clickableIcons: true,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: false,
-        zoomControl: false,
-        gestureHandling: 'greedy',
-      });
+    void loadGoogleMaps()
+      .then(g => {
+        if (cancelled || !element.current) return;
+        const initialCenter = driver ?? me ?? pickup ?? [22.7196, 75.8577];
+        const instance = new g.maps.Map(element.current, {
+          center: toMapPoint(initialCenter),
+          zoom: followDriver ? 17.5 : 14,
+          tilt: followDriver ? 45 : 0,
+          heading: 0,
+          clickableIcons: true,
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
+          zoomControl: false,
+          gestureHandling: 'greedy',
+        });
 
-      instance.addListener('click', (event: any) => {
-        if (event.latLng) onPickRef.current?.([event.latLng.lat(), event.latLng.lng()]);
-      });
+        instance.addListener('click', (event: any) => {
+          if (event.latLng) onPickRef.current?.([event.latLng.lat(), event.latLng.lng()]);
+        });
 
-      // मुफ़्त Live Traffic लेयर
-      trafficLayer.current = new g.maps.TrafficLayer();
+        // लाइव ट्रैफ़िक लेयर (Google Maps Live Traffic)
+        trafficLayer.current = new g.maps.TrafficLayer();
+        if (trafficOn) trafficLayer.current.setMap(instance);
 
-      map.current = instance;
-      setReady(true);
-    }).catch(error => setErr(String(error?.message ?? error)));
+        map.current = instance;
+        setReady(true);
+      })
+      .catch(error => setErr(String(error?.message ?? error)));
 
     return () => {
       cancelled = true;
       if (driverAnimation.current !== null) cancelAnimationFrame(driverAnimation.current);
-      [pickupMarker, dropMarker, meMarker, driverMarker, routeLineBorder, routeLineInner, dottedLine].forEach(ref => ref.current?.setMap(null));
+      [pickupMarker, dropMarker, meMarker, driverMarker, routeLineBorder, routeLineInner, dottedLine].forEach(
+        ref => ref.current?.setMap(null)
+      );
       trafficLayer.current?.setMap(null);
       map.current = null;
     };
   }, []);
 
-  // सैटेलाइट और ट्रैफ़िक टॉगल (100% Free)
-  useEffect(() => { map.current?.setMapTypeId(satOn ? 'hybrid' : 'roadmap'); }, [satOn, ready]);
+  // सैटेलाइट और ट्रैफ़िक टॉगल
+  useEffect(() => {
+    map.current?.setMapTypeId(satOn ? 'hybrid' : 'roadmap');
+  }, [satOn, ready]);
+
   useEffect(() => {
     if (!map.current || !trafficLayer.current) return;
     trafficLayer.current.setMap(trafficOn ? map.current : null);
   }, [trafficOn, ready]);
 
-  // री-सेंटर (My Location बटन)
+  // री-सेंटर (My Location / Driver बटन)
   const handleRecenter = () => {
     if (!map.current) return;
-    const target = me ?? pickup ?? [22.7196, 75.8577];
+    const target = (followDriver && driver) ? driver : (me ?? pickup ?? [22.7196, 75.8577]);
     map.current.panTo(toMapPoint(target));
-    map.current.setZoom(16);
+    map.current.setZoom(followDriver ? 17.5 : 16);
+    if (followDriver && map.current.setTilt) {
+      map.current.setTilt(45);
+      map.current.setHeading(lastHeading.current);
+    }
   };
 
-  // 2. मार्कर अपडेट (Google-Style Pins & Driver Animation)
+  // 2. लाइव स्पीड और बची हुई दूरी/समय की डायनामिक गणना
+  useEffect(() => {
+    if (initialSpeed != null) {
+      setCurrentSpeed(Math.max(0, Math.round(initialSpeed)));
+    } else if (driver) {
+      const now = Date.now();
+      if (prevDriverPos.current) {
+        const distMeters = haversineMeters(prevDriverPos.current, driver);
+        const timeSec = (now - prevDriverTime.current) / 1000;
+        if (timeSec > 0.5 && timeSec < 30) {
+          const calculatedSpeed = Math.round((distMeters / timeSec) * 3.6);
+          if (calculatedSpeed >= 0 && calculatedSpeed < 120) {
+            setCurrentSpeed(prev => (prev === 0 ? calculatedSpeed : Math.round(prev * 0.4 + calculatedSpeed * 0.6)));
+          }
+        }
+      }
+      prevDriverPos.current = driver;
+      prevDriverTime.current = now;
+    }
+  }, [driver, initialSpeed]);
+
+  // बची हुई दूरी (Remaining Distance) और समय (Dynamic ETA) का घटना
+  useEffect(() => {
+    const currentLoc = driver ?? me;
+    const destination = drop ?? pickup;
+    if (!currentLoc || !destination) {
+      setRemainingKm(null);
+      setRemainingMins(null);
+      return;
+    }
+
+    let leftMeters = 0;
+    if (route && route.length > 1) {
+      // रूट पर ड्राइवर का सबसे नज़दीकी बिंदु ढूंढें
+      let closestIdx = 0;
+      let minDistance = Infinity;
+      for (let i = 0; i < route.length; i++) {
+        const d = haversineMeters(currentLoc, route[i]);
+        if (d < minDistance) {
+          minDistance = d;
+          closestIdx = i;
+        }
+      }
+      // वहाँ से गंतव्य तक की बची हुई दूरी जोड़ें
+      for (let i = closestIdx; i < route.length - 1; i++) {
+        leftMeters += haversineMeters(route[i], route[i + 1]);
+      }
+      if (leftMeters === 0) leftMeters = haversineMeters(currentLoc, destination);
+    } else {
+      leftMeters = haversineMeters(currentLoc, destination);
+    }
+
+    const kmLeft = Math.max(0.1, leftMeters / 1000);
+    setRemainingKm(kmLeft);
+
+    // गति के आधार पर समय का घटना (कम से कम 25 km/h की औसत गति)
+    const effectiveSpeed = currentSpeed > 10 ? currentSpeed : 25;
+    const minsLeft = Math.max(1, Math.round((kmLeft / effectiveSpeed) * 60));
+    setRemainingMins(minsLeft);
+
+    // पहुंचने का समय (ETA Clock)
+    const etaDate = new Date(Date.now() + minsLeft * 60000);
+    const hours = etaDate.getHours();
+    const minutes = etaDate.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const formattedHours = hours % 12 || 12;
+    setEtaTime(`${formattedHours}:${String(minutes).padStart(2, '0')} ${ampm}`);
+  }, [driver, me, drop, pickup, route, currentSpeed]);
+
+  // 3. मार्कर अपडेट और स्मूथ ड्राइविंग एनिमेशन
   useEffect(() => {
     const instance = map.current;
     const g = (window as any).google;
     if (!instance || !g) return;
 
-    // A (Pickup) - हरा Google पिन
+    // A (Pickup Pin)
     if (pickup) {
       if (!pickupMarker.current) {
         pickupMarker.current = new g.maps.Marker({
@@ -141,7 +256,7 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
       pickupMarker.current = null;
     }
 
-    // B (Drop) - लाल Google पिन
+    // B (Drop Pin)
     if (drop) {
       if (!dropMarker.current) {
         dropMarker.current = new g.maps.Marker({
@@ -166,8 +281,8 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
       dropMarker.current = null;
     }
 
-    // आपकी लोकेशन (Blue Pulse Marker)
-    if (me) {
+    // आपकी लोकेशन (Blue Pulse Pin)
+    if (me && !followDriver) {
       if (!meMarker.current) {
         meMarker.current = new g.maps.Marker({
           map: instance,
@@ -185,9 +300,12 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
       } else {
         meMarker.current.setPosition(toMapPoint(me));
       }
+    } else {
+      meMarker.current?.setMap(null);
+      meMarker.current = null;
     }
 
-    // ड्राइवर गाड़ी मार्कर
+    // ड्राइवर गाड़ी मार्कर (स्मूथ रोड मूवमेंट + 3D कैमरा रोटेशन)
     if (!driver) {
       if (driverAnimation.current !== null) cancelAnimationFrame(driverAnimation.current);
       driverAnimation.current = null;
@@ -198,11 +316,11 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
         map: instance,
         position: toMapPoint(driver),
         icon: { path: g.maps.SymbolPath.CIRCLE, scale: 0 },
-        label: { text: vehicleIcon(vehicleCategory), fontSize: '26px' },
-        title: 'Driver',
+        label: { text: vehicleIcon(vehicleCategory), fontSize: '28px' },
+        title: 'Vehicle',
       });
     } else {
-      driverMarker.current.setLabel({ text: vehicleIcon(vehicleCategory), fontSize: '26px' });
+      driverMarker.current.setLabel({ text: vehicleIcon(vehicleCategory), fontSize: '28px' });
       if (driverAnimation.current !== null) cancelAnimationFrame(driverAnimation.current);
 
       const startingPoint = driverMarker.current.getPosition();
@@ -219,7 +337,7 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
         driverAnimation.current = null;
       } else {
         const startedAt = performance.now();
-        const duration = 10_000;
+        const duration = 9_000;
         const animate = (now: number) => {
           const progress = Math.min(1, (now - startedAt) / duration);
           const position = {
@@ -234,7 +352,9 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
             try {
               if (instance.setTilt) instance.setTilt(45);
               if (instance.setHeading) instance.setHeading(lastHeading.current);
-            } catch { /* old engine fallback */ }
+            } catch {
+              /* old engine fallback */
+            }
           }
 
           if (progress < 1) driverAnimation.current = requestAnimationFrame(animate);
@@ -245,7 +365,7 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
     }
   }, [pickup, drop, me, driver, vehicleCategory, followDriver, ready]);
 
-  // 3. रास्ता (Google Maps 2-Layer 3D Road Line)
+  // 4. रास्ता (Google Maps 2-Layer Road Line)
   useEffect(() => {
     const instance = map.current;
     const g = (window as any).google;
@@ -257,7 +377,6 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
 
       const path = route.map(toMapPoint);
 
-      // आउटर बॉर्डर लाइन (Dark Navy Blue)
       if (!routeLineBorder.current) {
         routeLineBorder.current = new g.maps.Polyline({
           map: instance,
@@ -269,7 +388,6 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
       }
       routeLineBorder.current.setPath(path);
 
-      // इनर कोर लाइन (Google Vibrant Blue)
       if (!routeLineInner.current) {
         routeLineInner.current = new g.maps.Polyline({
           map: instance,
@@ -304,7 +422,7 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
     }
   }, [pickup, drop, route, ready]);
 
-  // 4. मैप ऑटो-फ़िट
+  // 5. ऑटो-फ़िट बाउंड्स (जब नेविगेशन मोड न हो)
   useEffect(() => {
     const instance = map.current;
     const g = (window as any).google;
@@ -321,85 +439,139 @@ export default function RideMap({ pickup, drop, route, me, driver, vehicleCatego
       count += 1;
     };
     if (route && route.length > 1) route.forEach(extend);
-    else { extend(pickup); extend(drop); }
+    else {
+      extend(pickup);
+      extend(drop);
+    }
     extend(me);
     extend(driver);
 
     if (count > 1) instance.fitBounds(bounds, { top: 120, right: 30, bottom: 250, left: 30 });
-    else if (count === 1) { instance.setCenter(bounds.getCenter()); instance.setZoom(15); }
+    else if (count === 1) {
+      instance.setCenter(bounds.getCenter());
+      instance.setZoom(15);
+    }
   }, [pickup, drop, route, me, driver, followDriver, ready]);
+
+  // ट्रैफ़िक स्थिति (Traffic condition)
+  const isHeavyTraffic = currentSpeed > 0 && currentSpeed < 15;
+  const isModerateTraffic = currentSpeed >= 15 && currentSpeed < 30;
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-muted">
-      {/* 🗺️ असली फुल स्क्रीन मैप */}
+      {/* 🗺️ असली फुल स्क्रीन Google Map */}
       <div ref={element} className="w-full h-full min-h-[500px]" role="application" aria-label="Map" />
-      {err && <div className="absolute top-20 left-4 right-4 bg-destructive/90 text-white p-3 rounded-xl text-xs z-30">{err}</div>}
+      {err && (
+        <div className="absolute top-20 left-4 right-4 bg-destructive/90 text-white p-3 rounded-xl text-xs z-30">
+          {err}
+        </div>
+      )}
 
-      {/* 🚦 गूगल मैप्स फ़्लोटिंग कंट्रोल्स (दाहिनी तरफ) */}
+      {/* 🚦 साफ़-सुथरे गूगल मैप्स फ़्लोटिंग कंट्रोल्स (दाहिनी तरफ) */}
       <div className="absolute right-3 top-3 z-20 flex flex-col gap-2">
-        {/* लाइव ट्रैफ़िक लेयर बटन */}
+        {/* लाइव ट्रैफ़िक लेयर टॉगल */}
         <button
           type="button"
           title="Live Traffic"
-          className={`w-10 h-10 flex items-center justify-center rounded-xl shadow-lg border transition ${
+          className={`w-9 h-9 flex items-center justify-center rounded-xl shadow-lg border transition ${
             trafficOn ? 'bg-amber-500 text-white border-amber-600' : 'bg-card/95 text-foreground border-border hover:bg-card'
           }`}
           onClick={() => setTrafficOn(v => !v)}
         >
-          <Car size={18} />
+          <Car size={17} />
         </button>
 
         {/* सैटेलाइट टॉगल */}
         <button
           type="button"
           title="Satellite View"
-          className={`w-10 h-10 flex items-center justify-center rounded-xl shadow-lg border transition ${
+          className={`w-9 h-9 flex items-center justify-center rounded-xl shadow-lg border transition ${
             satOn ? 'bg-primary text-primary-foreground border-primary' : 'bg-card/95 text-foreground border-border hover:bg-card'
           }`}
           onClick={() => setSatOn(v => !v)}
         >
-          <Layers size={18} />
+          <Layers size={17} />
         </button>
 
-        {/* री-सेंटर (My Location) */}
+        {/* री-सेंटर (My Location / Driver) */}
         <button
           type="button"
-          title="My Location"
-          className="w-10 h-10 flex items-center justify-center rounded-xl shadow-lg border bg-card/95 text-foreground border-border hover:bg-card active:scale-95 transition"
+          title="Re-center"
+          className="w-9 h-9 flex items-center justify-center rounded-xl shadow-lg border bg-card/95 text-foreground border-border hover:bg-card active:scale-95 transition"
           onClick={handleRecenter}
         >
-          <LocateFixed size={18} />
+          <LocateFixed size={17} />
         </button>
       </div>
 
-      {/* 🟢 ऑनगोइंग राइड नेविगेशन बैनर */}
+      {/* 🟢 ऑनगोइंग राइड: Google Maps डार्क ग्रीन नेविगेशन बैनर (Top Header) */}
       {followDriver && driver && (
-        <div className="absolute top-3 left-3 right-16 z-20 flex items-center gap-3 bg-[#0f766e] text-white px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md bg-opacity-95">
-          <div className="bg-white/20 p-2 rounded-xl flex items-center justify-center">
-            <Navigation size={20} className="rotate-45 text-white" />
+        <div className="absolute top-3 left-3 right-14 z-20 flex items-center gap-3 bg-[#0f5132] text-white px-3.5 py-2.5 rounded-2xl shadow-xl backdrop-blur-md bg-opacity-95 border border-emerald-600/40">
+          <div className="bg-white/20 p-2 rounded-xl flex items-center justify-center shrink-0">
+            <Navigation size={18} className="rotate-45 text-white" />
           </div>
-          <div className="flex-1">
-            <div className="text-[11px] font-medium tracking-wide uppercase text-teal-100">सवारी जारी है</div>
-            <div className="text-sm font-semibold leading-tight">गंतव्य की ओर (Heading to destination)</div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] font-bold tracking-wider uppercase text-emerald-200">
+              लाइव नेविगेशन जारी है
+            </div>
+            <div className="text-xs font-semibold truncate text-white">
+              गंतव्य की ओर (Heading to destination)
+            </div>
           </div>
         </div>
       )}
 
-      {/* ⏱️ ईटीए कार्ड */}
-      {followDriver && driver && drop && (
-        <div className="absolute bottom-4 left-3 right-3 z-20 flex items-center justify-between bg-card/95 backdrop-blur-md px-4 py-3 rounded-2xl shadow-xl border border-border">
-          <div className="flex items-center gap-2.5">
-            <div className="bg-emerald-500/10 p-2 rounded-xl text-emerald-600 dark:text-emerald-400">
-              <Clock size={18} />
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">अनुमानित समय (ETA)</div>
-              <div className="text-sm font-bold text-foreground">रास्ते में (En route)</div>
-            </div>
+      {/* 🏎️ Google Maps Navigation Bottom HUD: स्पीडोमीटर + घटता हुआ समय/दूरी + ट्रैफ़िक */}
+      {followDriver && driver && (
+        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center gap-2.5">
+          {/* ⭕ गूगल मैप्स स्पीडोमीटर (Circular Speedometer Badge) */}
+          <div className="w-16 h-16 rounded-full bg-card/95 backdrop-blur-md shadow-2xl border-2 border-border flex flex-col items-center justify-center shrink-0">
+            <span className="text-lg font-black tracking-tighter text-foreground leading-none">
+              {currentSpeed}
+            </span>
+            <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+              km/h
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-muted rounded-lg text-foreground">
-            <MapPin size={14} className="text-rose-500" />
-            ड्रॉप पॉइंट
+
+          {/* 📊 लाइव ईटीए + दूरी + समय कार्ड */}
+          <div className="flex-1 bg-card/95 backdrop-blur-md px-3.5 py-2.5 rounded-2xl shadow-2xl border border-border flex items-center justify-between min-w-0">
+            <div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-xl font-extrabold text-[#0F9D58] leading-none">
+                  {remainingMins != null ? `${remainingMins} min` : 'रास्ते में'}
+                </span>
+                {etaTime && (
+                  <span className="text-xs font-medium text-muted-foreground">
+                    • {etaTime}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground font-semibold mt-1">
+                <span>
+                  {remainingKm != null
+                    ? remainingKm < 1
+                      ? `${Math.round(remainingKm * 1000)} m`
+                      : `${remainingKm.toFixed(1)} km`
+                    : ''}
+                </span>
+
+                {/* 🚦 ट्रैफ़िक स्टेटस इंडिकेटर */}
+                <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold flex items-center gap-1 bg-muted">
+                  {isHeavyTraffic ? (
+                    <span className="text-rose-500">🔴 भारी ट्रैफ़िक</span>
+                  ) : isModerateTraffic ? (
+                    <span className="text-amber-500">🟡 धीमा ट्रैफ़िक</span>
+                  ) : (
+                    <span className="text-emerald-500">🟢 सामान्य ट्रैफ़िक</span>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-2 bg-primary/10 text-primary rounded-xl shrink-0">
+              <MapPin size={18} className="text-rose-500" />
+            </div>
           </div>
         </div>
       )}
