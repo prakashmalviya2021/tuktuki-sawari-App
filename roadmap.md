@@ -8,6 +8,7 @@
 - [ ] Verify the preview, build, and relevant tests.
 - [ ] Complete database, map, GitHub, and Vercel setup after the required user connections are available.
 - [x] Restore the ZIP map and improve active-trip tracking with vehicle-specific icons, smooth location interpolation, zoom-follow, and off-route-only rerouting with a 45-second request cooldown.
+- [x] Keep public home and signup screens renderable in preview when external database settings are absent; retain protected server-side authentication checks.
 - [ ] Show nearby active drivers only after an approved rider-readable path is available in the existing external database.
 - [ ] Implement nearest-driver sequential dispatch (10 km, 2-minute timeout, immediate reject handoff) in the existing external database and driver app after access is available.
 - [ ] Add background ride notifications for on-duty drivers after driver-app access and push-provider setup are available.
