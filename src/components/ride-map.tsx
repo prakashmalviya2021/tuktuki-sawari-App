@@ -503,24 +503,6 @@ export default function RideMap({
           <LocateFixed size={17} />
         </button>
       </div>
-
-      {/* 🟢 ऑनगोइंग राइड: Google Maps डार्क ग्रीन नेविगेशन बैनर (Top Header) */}
-      {followDriver && driver && (
-        <div className="absolute top-3 left-3 right-14 z-20 flex items-center gap-3 bg-[#0f5132] text-white px-3.5 py-2.5 rounded-2xl shadow-xl backdrop-blur-md bg-opacity-95 border border-emerald-600/40">
-          <div className="bg-white/20 p-2 rounded-xl flex items-center justify-center shrink-0">
-            <Navigation size={18} className="rotate-45 text-white" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-bold tracking-wider uppercase text-emerald-200">
-              लाइव नेविगेशन जारी है
-            </div>
-            <div className="text-xs font-semibold truncate text-white">
-              गंतव्य की ओर (Heading to destination)
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 🏎️ Google Maps Navigation Bottom HUD: स्पीडोमीटर + घटता हुआ समय/दूरी + ट्रैफ़िक */}
       {followDriver && driver && (
         <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center gap-2.5">
